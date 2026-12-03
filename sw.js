@@ -1,11 +1,27 @@
-const CACHE = 'akborang-shell-v1.0.1';
+const CACHE = 'akborang-shell-v1.1.0';
+const OCR_CACHE = 'akborang-ocr-v6.0.1';
 const ROOT = new URL('./', self.location.href);
 const SHELL = [
   './', './index.html', './style.css', './app.js', './model.js', './score.js', './storage.js',
+  './pdf.js', './metadata.js', './detection.js', './ocr.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/apple-touch.png', './icons/icon-192.png',
   './icons/icon-512.png', './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs',
 ].map(path => new URL(path, ROOT).href);
 const assets = new Set(SHELL);
+const ocrRoot = new URL('./vendor/tesseract/', ROOT);
+const ocrAssets = new Set([
+  'tesseract.min.js', 'worker.min.js', 'core/tesseract-core-lstm.wasm.js',
+  'core/tesseract-core-simd-lstm.wasm.js', 'lang/kor.traineddata.gz', 'lang/eng.traineddata.gz',
+].map(path => new URL(path, ocrRoot).href));
+
+async function cacheOCR(request) {
+  const cache = await caches.open(OCR_CACHE);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok) await cache.put(request, response.clone()).catch(() => {});
+  return response;
+}
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache =>
@@ -30,5 +46,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(caches.open(CACHE).then(cache => cache.match(ROOT.href)).then(result => result || fetch(request)));
   } else if (assets.has(url.href)) {
     event.respondWith(caches.open(CACHE).then(cache => cache.match(url.href)).then(result => result || fetch(request)));
+  } else if (ocrAssets.has(url.href)) {
+    event.respondWith(cacheOCR(request));
   }
 });

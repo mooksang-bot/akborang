@@ -272,6 +272,28 @@ dialog::backdrop { background: #12251cc2; }
 .dialog-form label { display: grid; gap: 0.25rem; font-weight: 650; }
 .dialog-form input { width: 100%; }
 .dialog-form .actions { justify-content: end; }
+.metadata-hint {
+  justify-self: start;
+  border-radius: 0.4rem;
+  padding: 0.23rem 0.43rem;
+  background: var(--selected);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.metadata-search {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.metadata-search progress {
+  width: 5rem;
+  height: 0.7rem;
+  accent-color: var(--accent);
+}
+#metadata-job {
+  padding-inline: max(0.55rem, 2vw);
+  border-top: 1px solid var(--line);
+}
 .muted, .dialog-status { color: var(--muted); }
 .dialog-status:empty { display: none; }
 .dialog-status.error { color: var(--danger); }

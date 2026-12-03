@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f5f4ee" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#182421" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/apple-touch.png">
@@ -56,6 +56,7 @@
           <button id="toggle-view" type="button" class="primary">전체 화면</button>
         </div>
       </div>
+      <div id="metadata-job" hidden></div>
       <nav id="form-strip" class="form-strip" aria-label="송폼"></nav>
       <div id="mode-bar" class="mode-bar" aria-label="편집 도구">
         <div class="mode-tabs" role="group" aria-label="편집 모드">

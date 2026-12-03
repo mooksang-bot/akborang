@@ -1,7 +1,9 @@
 import { COLORS, INKS, LABELS, VERSION, addSection, formLabel,
   measures, removeSection, repairSections, sectionRanges, uid } from './model.js';
-import { clearSongs, createSong, deleteSong, download, getSongs, makeBackup, putSongs, readBackup } from './storage.js';
+import { applyFoundInfo, clearSongs, createSong, deleteSong, download, getSongs, makeBackup, putSongs, readBackup } from './storage.js';
 import { mountScore } from './score.js';
+import { findSongInfo } from './detection.js';
+import { fromFilename } from './metadata.js';
 
 const $ = id => document.getElementById(id);
 const colors = ['초록', '파랑', '황토', '분홍', '보라', '청록'];
@@ -20,7 +22,9 @@ let undo = [];
 let redo = [];
 let toastTimer;
 let modalBusy = false;
+let modalCleanup;
 let openingLibrary = 0;
+const metadataJobs = new Map();
 
 const score = mountScore(() => state, {
   system: createSystem, bar: selectOrAddBar, turn, measureTap, notice,
@@ -89,6 +93,8 @@ function errorMessage(error) {
 }
 
 function modal(title, ...elements) {
+  modalCleanup?.();
+  modalCleanup = undefined;
   $('modal-title').textContent = title;
   $('modal-body').replaceChildren(...elements);
   if (!$('modal').open) $('modal').showModal();
@@ -100,6 +106,11 @@ function closeModal() {
 
 $('close-modal').addEventListener('click', closeModal);
 $('modal').addEventListener('cancel', event => { if (modalBusy) event.preventDefault(); });
+$('modal').addEventListener('close', () => {
+  if ($('modal').open) return;
+  modalCleanup?.();
+  modalCleanup = undefined;
+});
 function busy(value) {
   modalBusy = value;
   $('close-modal').disabled = value;
@@ -174,7 +185,6 @@ function renderLibrary() {
 
 async function showLibrary() {
   ++openingLibrary;
-  const request = openingLibrary;
   score.cancel();
   state.song = null;
   state.performance = false;
@@ -183,6 +193,11 @@ async function showLibrary() {
   $('library').hidden = false;
   score.render();
   document.title = '악보랑';
+  await refreshLibrary();
+}
+
+async function refreshLibrary() {
+  const request = openingLibrary;
   try {
     const all = await getSongs();
     if (request !== openingLibrary) return;
@@ -212,13 +227,180 @@ function openSong(song) {
   score.position();
 }
 
-function fallbackTitle(file) {
-  const name = file?.name.replace(/\.[^.]+$/, '').trim() ?? '';
-  return name && !/^(?:(?:image|img|dsc|scan|photo|사진|스캔)(?:[_ -]*\d+)*|\d+)$/i.test(name)
-    ? name.slice(0, 100) : '제목 없는 악보';
+function renderMetadataJob() {
+  const slot = $('metadata-job');
+  const panel = metadataJobs.get(state.song?.id)?.panel;
+  if (panel && panel.parentNode !== slot) slot.replaceChildren(panel);
+  else if (!panel) slot.replaceChildren();
+  slot.hidden = !panel;
+}
+
+function songInfoFinder(existing, fields) {
+  const names = Object.keys(fields);
+  const confirmed = new Set();
+  const touched = new Set();
+  const filled = {};
+  const hints = Object.fromEntries(names.map(name => [name, el('span', '', 'metadata-hint')]));
+  const progress = el('progress');
+  progress.max = 100;
+  progress.setAttribute('aria-label', '악보 정보 찾기 진행률');
+  const message = el('span', '', 'metadata-message');
+  message.setAttribute('role', 'status');
+  const cancel = button('찾기 취소', () => stop(true), { className: 'quiet' });
+  const panel = row(message, progress, cancel);
+  panel.classList.add('metadata-search');
+  panel.hidden = true;
+  const local = el('div');
+  local.append(panel);
+  const confirm = button('확인', () => {
+    for (const name of names) {
+      const match = matches[name];
+      if (!match || touched.has(name)) continue;
+      fields[name].value = match.value;
+      filled[name] = match;
+      confirmed.add(name);
+    }
+    renderHints();
+  });
+  const actions = row(confirm);
+  confirm.hidden = true;
+  let matches = {};
+  let controller;
+  let attached;
+  let lastSource;
+
+  function renderHints() {
+    for (const name of names) {
+      const match = !touched.has(name) && (confirmed.has(name) ? filled[name] :
+        matches[name] || existing?.autoInfo?.[name]);
+      const hint = hints[name];
+      hint.hidden = !match;
+      if (!match) continue;
+      const agrees = fields[name].value.trim() === match.value;
+      hint.textContent = `자동: ${match.source} · ${match.confidence}${agrees ? '' : ` · 후보 ${match.value}`}${confirmed.has(name) ? ' · 확인됨' : ''}`;
+    }
+    confirm.hidden = !names.some(name => matches[name] && !touched.has(name) && !confirmed.has(name));
+  }
+
+  function autoInfo() {
+    return Object.fromEntries(names.flatMap(name => {
+      const match = !touched.has(name) && (filled[name] || existing?.autoInfo?.[name]);
+      return match && fields[name].value.trim() === match.value ? [[name, match]] : [];
+    }));
+  }
+
+  function syncAttached() {
+    if (!attached) return;
+    const findings = {};
+    const expected = {};
+    const active = state.song?.id === attached.id ? state.song : attached;
+    for (const [field, match] of Object.entries(autoInfo())) {
+      if (attached[field] === match.value || active[field] !== attached[field]) continue;
+      expected[field] = attached[field];
+      findings[field] = match;
+      attached[field] = active[field] = match.value;
+      active.autoInfo = { ...active.autoInfo, [field]: match };
+    }
+    if (!Object.keys(findings).length) return;
+    if (state.song === active) renderEditor(false);
+    void applyFoundInfo(attached.id, expected, findings)
+      .then(() => { if (!state.song) return refreshLibrary(); })
+      .catch(error => notice(`찾은 악보 정보를 저장하지 못했습니다. ${errorMessage(error)}`));
+  }
+
+  function finish(text) {
+    if (attached) {
+      metadataJobs.delete(attached.id);
+      renderMetadataJob();
+      return;
+    }
+    message.textContent = text;
+    progress.hidden = cancel.hidden = true;
+    panel.hidden = !text;
+  }
+
+  function stop(showMessage = false) {
+    if (!controller) return;
+    controller.abort();
+    controller = undefined;
+    finish(showMessage ? '찾기를 취소했습니다.' : '');
+  }
+
+  function start(source, replace = false) {
+    if (replace && lastSource === source?.file) return;
+    lastSource = source?.file;
+    stop();
+    matches = {};
+    if (replace) {
+      for (const name of names) {
+        if (touched.has(name) || confirmed.has(name)) continue;
+        if (filled[name]?.value === fields[name].value) fields[name].value = '';
+        delete filled[name];
+      }
+    }
+    renderHints();
+    if (!source) return;
+    const job = new AbortController();
+    controller = job;
+    panel.hidden = progress.hidden = cancel.hidden = false;
+    progress.value = 0;
+    message.textContent = '악보 정보 찾는 중… 0%';
+    const deadline = setTimeout(() => {
+      if (controller !== job) return;
+      stop();
+      finish('글자 인식 시간이 길어졌어요. 악보 정보를 직접 입력할 수 있어요.');
+    }, 45000);
+    void findSongInfo(source, job.signal, percent => {
+      if (controller !== job) return;
+      progress.value = percent;
+      message.textContent = `악보 정보 찾는 중… ${percent}%`;
+    }, suggestions => {
+      if (controller !== job) return;
+      matches = { ...suggestions };
+      for (const name of names) {
+        const match = matches[name];
+        const control = fields[name];
+        if (!match || touched.has(name) || confirmed.has(name)) continue;
+        if (!control.value || control.value === filled[name]?.value) {
+          control.value = match.value;
+          filled[name] = match;
+        }
+      }
+      renderHints();
+      syncAttached();
+    }).then(() => {
+      if (controller !== job) return;
+      controller = undefined;
+      finish(Object.values(matches).some(Boolean) ? '' : '제목과 키를 찾지 못했어요. 직접 입력할 수 있어요.');
+    }).catch(() => {
+      if (controller !== job) return;
+      controller = undefined;
+      finish('파일의 글자 인식을 완료하지 못했어요. 악보 정보를 직접 입력할 수 있어요.');
+    }).finally(() => clearTimeout(deadline));
+  }
+
+  for (const name of names) fields[name].addEventListener('input', () => {
+    touched.add(name);
+    renderHints();
+  });
+  if (existing) {
+    actions.prepend(button('다시 찾기', () => start({ page: existing.pages[0], name: existing.sourceName })));
+  }
+  local.append(actions);
+  renderHints();
+  return {
+    hints, local, start, autoInfo, stop,
+    dismiss() { if (!attached) stop(); },
+    detach(song) {
+      attached = song;
+      syncAttached();
+      if (controller) metadataJobs.set(song.id, { panel, stop });
+    },
+  };
 }
 
 function songDialog(existing, initialFiles = []) {
+  if (existing) metadataJobs.get(existing.id)?.stop();
   const form = el('form', undefined, 'dialog-form');
   const title = input({ name: 'title', maxLength: 100, value: existing?.title ?? '' });
   const key = input({ name: 'key', maxLength: 20, placeholder: '예: G', value: existing?.key ?? '' });
@@ -226,10 +408,13 @@ function songDialog(existing, initialFiles = []) {
   const files = input({ type: 'file', multiple: true, accept: 'image/*,.heic,.heif,.pdf,application/pdf' });
   const fileLabel = field('악보 파일', files);
   const filenames = el('ol');
+  const finder = songInfoFinder(existing, { title, key });
   let orderedFiles = [...initialFiles];
+  const findFirst = () => finder.start(orderedFiles[0] && { file: orderedFiles[0] }, true);
   files.addEventListener('change', () => {
     orderedFiles = [...files.files];
     listFiles();
+    findFirst();
   });
   function listFiles() {
     filenames.hidden = orderedFiles.length < 2 && !initialFiles.length;
@@ -238,6 +423,7 @@ function songDialog(existing, initialFiles = []) {
       const move = direction => {
         [orderedFiles[i + direction], orderedFiles[i]] = [orderedFiles[i], orderedFiles[i + direction]];
         listFiles();
+        findFirst();
       };
       item.append(row(el('span', file.name), button('↑', () => move(-1), { label: '앞쪽으로', disabled: !i }),
         button('↓', () => move(1), { label: '뒤쪽으로', disabled: i === orderedFiles.length - 1 })));
@@ -247,11 +433,15 @@ function songDialog(existing, initialFiles = []) {
   listFiles();
   const submit = el('button', existing ? '저장' : '추가', 'primary');
   submit.type = 'submit';
-  form.append(field('제목', title), field('키 (선택)', key), field('BPM (선택)', bpm));
+  const titleLabel = field('제목', title);
+  const keyLabel = field('키 (코드, 선택)', key);
+  titleLabel.append(finder.hints.title);
+  keyLabel.append(finder.hints.key);
+  form.append(titleLabel, keyLabel, field('BPM (선택)', bpm));
   if (!existing) form.append(fileLabel, filenames);
   const actions = row(button('취소', closeModal), submit);
   actions.classList.add('actions');
-  form.append(statusLine(), actions);
+  form.append(finder.local, statusLine(), actions);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!existing && !orderedFiles.length) {
@@ -261,18 +451,21 @@ function songDialog(existing, initialFiles = []) {
     submit.disabled = true;
     busy(true);
     try {
-      const details = {
-        title: title.value.trim() || existing?.title || fallbackTitle(orderedFiles[0]),
-        key: key.value.trim(), bpm: bpm.value ? Number(bpm.value) : null,
-      };
-      const song = existing ? { ...existing, ...details, updated: Date.now() } :
-        await createSong(details, orderedFiles, progressText);
+      const details = () => ({
+        title: title.value.trim() || existing?.title || fromFilename(orderedFiles[0]?.name ?? '').title?.value || '제목 없는 악보',
+        key: key.value.trim(), bpm: bpm.value ? Number(bpm.value) : null, autoInfo: finder.autoInfo(),
+      });
+      const song = existing ? { ...existing, ...details(), updated: Date.now() } :
+        await createSong(details(), orderedFiles, progressText);
+      if (!existing) Object.assign(song, details());
       await putSongs([song]);
+      if (!existing) finder.detach(song);
+      else finder.stop();
       busy(false);
       closeModal();
       if (!existing) openSong(song);
       else if (state.song?.id === song.id) {
-        Object.assign(state.song, details, { updated: song.updated });
+        Object.assign(state.song, song);
         renderEditor();
       } else await showLibrary();
     } catch (error) {
@@ -283,10 +476,13 @@ function songDialog(existing, initialFiles = []) {
     }
   });
   modal(existing ? '악보 정보 수정' : '악보 추가', form);
+  modalCleanup = finder.dismiss;
+  if (initialFiles.length) findFirst();
 }
 
 function removeSongDialog(song) {
   askConfirm('악보 삭제', `‘${song.title}’ 악보를 이 기기에서 삭제할까요?`, async () => {
+    metadataJobs.get(song.id)?.stop();
     await deleteSong(song.id);
     await showLibrary();
     notice('악보를 삭제했습니다.');
@@ -428,6 +624,7 @@ function persist() {
 function renderEditor(tools = true) {
   const { song, mode, performance, pageIndex, halfTurn } = state;
   if (!song) return;
+  renderMetadataJob();
   document.body.classList.toggle('editing', true);
   document.body.classList.toggle('performance', performance);
   document.title = `${song.title} · 악보랑`;

@@ -1,4 +1,5 @@
 import { COLORS, INKS, newSong, sectionRanges, uid } from './model.js';
+import { isPdf, readPdfLines, renderPdfCanvas, withPdf } from './pdf.js';
 
 const dbReady = new Promise((resolve, reject) => {
   const request = indexedDB.open('akborang', 1);
@@ -23,6 +24,27 @@ export const putSongs = songs => transaction('readwrite', store => {
 });
 export const deleteSong = id => transaction('readwrite', store => store.delete(id));
 export const clearSongs = () => transaction('readwrite', store => store.clear());
+
+export async function applyFoundInfo(id, expected, findings) {
+  return transaction('readwrite', store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const song = request.result;
+      if (!song) return;
+      let changed = false;
+      for (const [field, match] of Object.entries(findings)) {
+        if (song[field] !== expected[field]) continue;
+        song[field] = match.value;
+        song.autoInfo = { ...song.autoInfo, [field]: match };
+        changed = true;
+      }
+      if (changed) {
+        song.updated = Date.now();
+        store.put(song);
+      }
+    };
+  });
+}
 
 export async function decodeImage(blob) {
   const url = URL.createObjectURL(blob);
@@ -92,50 +114,40 @@ async function imagePage(file) {
 }
 
 async function pdfPages(file, progress) {
-  const pdfjs = await import('./vendor/pdfjs/pdf.min.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
-  const task = pdfjs.getDocument({
-    data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false,
-    useSystemFonts: true, disableFontFace: false, enableXfa: false,
-  });
-  const passwordRequired = new Promise((_, reject) => {
-    task.onPassword = () => reject(new Error('암호로 보호된 PDF는 잠금을 푼 뒤 추가해 주세요.'));
-  });
-  try {
-    const pdf = await Promise.race([task.promise, passwordRequired]);
+  return withPdf(file, async pdf => {
     if (pdf.numPages > 150) throw new Error('PDF는 악보당 150쪽까지 추가할 수 있습니다.');
     const pages = [];
     for (let number = 1; number <= pdf.numPages; number++) {
       progress(`PDF ${number} / ${pdf.numPages}쪽 읽는 중`);
       const page = await pdf.getPage(number);
-      const size = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: 2200 / Math.max(size.width, size.height) });
-      const canvas = canvasFor(viewport.width, viewport.height);
-      await page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport }).promise;
-      pages.push(pageWith(await canvasImage(canvas, 'image/jpeg'), canvas.width, canvas.height));
+      const canvas = await renderPdfCanvas(page, 2200);
+      const entry = pageWith(await canvasImage(canvas, 'image/jpeg'), canvas.width, canvas.height);
+      if (number === 1) {
+        const lines = await readPdfLines(page).catch(() => []);
+        if (lines.length) entry.textLines = lines;
+      }
+      pages.push(entry);
       canvas.width = canvas.height = 1;
       page.cleanup();
     }
     return pages;
-  } finally {
-    await task.destroy().catch(console.error);
-  }
+  });
 }
 
 export async function createSong(details, files, progress) {
   if (!files.length) throw new Error('악보 파일을 선택해 주세요.');
   if (files.length > 150) throw new Error('악보당 150쪽까지 추가할 수 있습니다.');
-  const isPdf = file => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  const sourceName = files[0].name.slice(0, 255);
   if (files.some(isPdf)) {
     if (files.length !== 1) throw new Error('PDF 한 개 또는 이미지 여러 장을 선택해 주세요.');
-    return newSong(details, await pdfPages(files[0], progress));
+    return newSong({ ...details, sourceName }, await pdfPages(files[0], progress));
   }
   const pages = [];
   for (const [index, file] of files.entries()) {
     progress(`이미지 ${index + 1} / ${files.length}장 읽는 중`);
     pages.push(await imagePage(file));
   }
-  return newSong(details, pages);
+  return newSong({ ...details, sourceName }, pages);
 }
 
 const imageType = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
@@ -219,7 +231,16 @@ async function parsePage(raw, anchors) {
     const width = number(stroke.width, 0.0001, 0.15);
     return { id, type, points, ink, width, ...(type === 'text' ? { text: string(stroke.text, 160, true) } : {}) };
   });
-  return { blob, width, height, systems, strokes };
+  const page = { blob, width, height, systems, strokes };
+  if (raw.textLines !== undefined) {
+    page.textLines = array(raw.textLines, 2000).map(line => ({
+      text: string(line.text, 256, true),
+      x: number(line.x, 0, 1),
+      y: number(line.y, -0.04, 1),
+      size: number(line.size, 0, 1),
+    }));
+  }
+  return page;
 }
 
 async function parseSong(raw) {
@@ -248,6 +269,20 @@ async function parseSong(raw) {
     return { id, sectionId: item.sectionId, ...(item.count === undefined ? {} : { count: bool(item.count) }) };
   });
   const song = { id: uid(), title, key, bpm, updated, pickup, pages, sections, form };
+  if (raw.sourceName !== undefined) song.sourceName = string(raw.sourceName, 255);
+  if (raw.autoInfo !== undefined) {
+    song.autoInfo = {};
+    for (const field of ['title', 'key']) {
+      const match = raw.autoInfo[field];
+      if (match === undefined) continue;
+      if (match.value !== song[field]) invalid();
+      song.autoInfo[field] = {
+        value: match.value,
+        source: choice(match.source, ['파일 이름', 'PDF 글자', '사진 글자 인식', '코드 추정']),
+        confidence: choice(match.confidence, ['높음', '보통', '낮음']),
+      };
+    }
+  }
   const ranges = sectionRanges(song);
   if (ranges.length !== sections.length || ranges.some((range, i) => i && range.start <= ranges[i - 1].end)) invalid();
   return song;
