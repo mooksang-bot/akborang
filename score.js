@@ -45,6 +45,7 @@ export function mountScore(getState, actions) {
 
   function layout() {
     sheet.style.setProperty('--sheet-width', `${baseWidth() * zoom}px`);
+    scroll.dataset.zoomed = String(zoom > 1);
     const { halfTurn } = getState();
     const extra = halfTurn ? Math.max(0, scroll.clientHeight - sheet.offsetHeight / 2 - 8) : 0;
     scroll.style.paddingBottom = `${Math.max(9, extra)}px`;
@@ -186,6 +187,7 @@ export function mountScore(getState, actions) {
     }
     const { mode, pageIndex } = getState();
     sheet.dataset.mode = mode;
+    scroll.dataset.mode = mode;
     if (displayedBlob !== current.blob) {
       if (imageURL) URL.revokeObjectURL(imageURL);
       displayedBlob = current.blob;
@@ -359,39 +361,59 @@ export function mountScore(getState, actions) {
     };
   }
 
+  const fingers = touches => Array.from(touches).filter(item => item.touchType !== 'stylus');
   scroll.addEventListener('touchstart', event => {
-    if (event.touches.length === 2) {
+    const items = fingers(event.touches);
+    if (items.length === 2) {
       event.preventDefault();
       const rect = sheet.getBoundingClientRect();
-      const { cx, cy, distance } = center(event.touches);
+      const { cx, cy, distance } = center(items);
       pinch = { zoom, distance, px: (cx - rect.x) / rect.width, py: (cy - rect.y) / rect.height };
       touch = undefined;
-    } else if (event.touches.length === 1) {
-      const item = event.touches[0];
-      touch = { x: item.clientX, y: item.clientY, time: performance.now(), sheet: sheet.contains(event.target) };
+    } else if (items.length === 1) {
+      const item = items[0];
+      const onSheet = sheet.contains(event.target);
+      const { mode } = getState();
+      touch = {
+        id: item.identifier, x: item.clientX, y: item.clientY, time: performance.now(), sheet: onSheet,
+        manualPan: onSheet && (mode === 'ink' || mode === 'measure'),
+        scrollX: scroll.scrollLeft, scrollY: scroll.scrollTop,
+      };
     }
   }, { passive: false });
 
   scroll.addEventListener('touchmove', event => {
-    if (!pinch || event.touches.length !== 2) return;
-    event.preventDefault();
-    const { cx, cy, distance } = center(event.touches);
-    zoom = clamp(pinch.zoom * distance / (pinch.distance || 1), 1, 4);
-    layout();
-    const rect = sheet.getBoundingClientRect();
-    scroll.scrollLeft += rect.x + rect.width * pinch.px - cx;
-    scroll.scrollTop += rect.y + rect.height * pinch.py - cy;
+    const items = fingers(event.touches);
+    if (pinch && items.length === 2) {
+      event.preventDefault();
+      const { cx, cy, distance } = center(items);
+      zoom = clamp(pinch.zoom * distance / (pinch.distance || 1), 1, 4);
+      layout();
+      const rect = sheet.getBoundingClientRect();
+      scroll.scrollLeft += rect.x + rect.width * pinch.px - cx;
+      scroll.scrollTop += rect.y + rect.height * pinch.py - cy;
+    } else if (touch?.manualPan && items.length === 1 && items[0].identifier === touch.id) {
+      const dx = items[0].clientX - touch.x;
+      const dy = items[0].clientY - touch.y;
+      if (!touch.panning && Math.hypot(dx, dy) < 9) return;
+      touch.panning = true;
+      event.preventDefault();
+      scroll.scrollLeft = touch.scrollX - dx;
+      scroll.scrollTop = touch.scrollY - dy;
+    }
   }, { passive: false });
 
   scroll.addEventListener('touchend', event => {
     if (pinch) {
-      if (event.touches.length === 0) pinch = undefined;
+      if (fingers(event.touches).length === 0) pinch = undefined;
       return;
     }
-    if (!touch || !event.changedTouches.length) return;
+    if (!touch) return;
+    const item = fingers(event.changedTouches).find(entry => entry.identifier === touch.id);
+    if (!item) return;
     const previous = touch;
     touch = undefined;
-    const item = event.changedTouches[0];
+    if (previous.panning) return;
     const dx = item.clientX - previous.x;
     const dy = item.clientY - previous.y;
     const { mode } = getState();

@@ -500,13 +500,11 @@ function turn(direction) {
   }
   if (state.mode === 'view') {
     const list = measures(state.song);
-    const ranges = sectionRanges(state.song, list);
     const slice = list.filter(m => m.pageIndex === pageIndex && (!state.halfTurn ||
       (m.system.y + m.system.h / 2 >= 0.5 ? 1 : 0) === half));
     const match = direction < 0 ? slice.at(-1) : slice[0];
     if (match) activateAtMeasure(match, false);
     else if (pageIndex !== state.pageIndex) state.activeSection = state.activeForm = null;
-    if (match && !ranges.length) state.activeSection = null;
   }
   jump(pageIndex, half);
 }
@@ -671,6 +669,7 @@ function storeSection() {
   try {
     const [first, last] = numbersFromInput();
     if (!state.label.trim()) throw new Error('구간 이름을 입력해 주세요.');
+    if (!state.sectionId && state.song.sections.length >= 5000) throw new Error('구간이 가득 찼습니다.');
     const ok = change(() => addSection(state.song, first, last, state.label.trim(), state.color, state.sectionId ?? undefined));
     if (ok) {
       resetSection();
@@ -751,6 +750,7 @@ function mergeSections(first, second) {
 }
 
 function splitDialog(range) {
+  if (state.song.sections.length >= 5000) return notice('구간이 가득 찼습니다.');
   const list = measures(state.song);
   const min = list[range.start + 1].number;
   const max = list[range.end].number;
@@ -809,6 +809,8 @@ function formDrag(handle, entry, list, id) {
     };
     const done = e => {
       handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', done);
+      handle.removeEventListener('pointercancel', done);
       entry.classList.remove('dragging');
       if (e.type === 'pointerup') reorder(id, target);
     };
@@ -846,9 +848,9 @@ function formTools() {
     formDrag(handle, entry, list, item.id);
     entry.append(handle, name);
     if (item.sectionId) {
-      entry.append(button('#', () => change(() => { item.count = !label.endsWith(')'); }), {
-        className: 'quiet', label: `${label} 마디 수 표시`, pressed: item.count ?? ranges.some(
-          range => range.section.id === item.sectionId && range.section.label === 'Intro'),
+      const showCount = item.count ?? ranges.some(range => range.section.id === item.sectionId && range.section.label === 'Intro');
+      entry.append(button('#', () => change(() => { item.count = !showCount; }), {
+        className: 'quiet', label: `${label} 마디 수 표시`, pressed: showCount,
       }));
     }
     entry.append(button('×', () => change(() => { song.form = song.form.filter(value => value.id !== item.id); }),

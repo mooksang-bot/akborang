@@ -18,7 +18,6 @@ async function transaction(mode, run) {
 }
 
 export const getSongs = () => transaction('readonly', store => store.getAll());
-export const getSong = id => transaction('readonly', store => store.get(id));
 export const putSongs = songs => transaction('readwrite', store => {
   for (const song of songs) store.put(song);
 });
@@ -56,12 +55,30 @@ function canvasFor(width, height) {
   return canvas;
 }
 
+const MAX_DIMENSION = 10000;
+const MAX_FILE = 350 * 1024 * 1024;
+
+function detectImageType(bytes) {
+  if ([137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return 'image/png';
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+  if (/^RIFF[\s\S]{4}WEBP$/.test(String.fromCharCode(...bytes))) return 'image/webp';
+  return '';
+}
+
 async function imagePage(file) {
+  const type = detectImageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+  const heic = /\.(heic|heif)$/i.test(file.name) || /^image\/(heic|heif)$/.test(file.type);
+  if (!type && !heic) throw new Error('JPG, PNG, WebP 또는 HEIC 이미지를 선택해 주세요.');
+  const original = type ? file.slice(0, file.size, type) : file;
   let source;
   try {
-    source = await decodeImage(file);
+    source = await decodeImage(original);
   } catch {
     throw new Error(`‘${file.name}’ 이미지를 열 수 없습니다. 사진 선택기에서 변환하거나 JPG 또는 PNG로 저장해 주세요.`);
+  }
+  if (type && Math.max(source.naturalWidth, source.naturalHeight) <= MAX_DIMENSION &&
+      file.size <= 45 * 1024 * 1024) {
+    return pageWith(original, source.naturalWidth, source.naturalHeight);
   }
   const canvas = canvasFor(source.naturalWidth, source.naturalHeight);
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -81,9 +98,11 @@ async function pdfPages(file, progress) {
     data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false,
     useSystemFonts: true, disableFontFace: false, enableXfa: false,
   });
-  task.onPassword = () => { void task.destroy().catch(() => {}); };
+  const passwordRequired = new Promise((_, reject) => {
+    task.onPassword = () => reject(new Error('암호로 보호된 PDF는 잠금을 푼 뒤 추가해 주세요.'));
+  });
   try {
-    const pdf = await task.promise;
+    const pdf = await Promise.race([task.promise, passwordRequired]);
     if (pdf.numPages > 150) throw new Error('PDF는 악보당 150쪽까지 추가할 수 있습니다.');
     const pages = [];
     for (let number = 1; number <= pdf.numPages; number++) {
@@ -98,11 +117,8 @@ async function pdfPages(file, progress) {
       page.cleanup();
     }
     return pages;
-  } catch (error) {
-    if (task.destroyed) throw new Error('암호로 보호된 PDF는 잠금을 푼 뒤 추가해 주세요.');
-    throw error;
   } finally {
-    if (!task.destroyed) await task.destroy();
+    await task.destroy().catch(console.error);
   }
 }
 
@@ -122,7 +138,6 @@ export async function createSong(details, files, progress) {
   return newSong(details, pages);
 }
 
-const MAX_FILE = 350 * 1024 * 1024;
 const imageType = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 const invalid = () => { throw new Error('지원하지 않거나 손상된 악보랑 파일입니다.'); };
 
@@ -158,23 +173,21 @@ function uniqueId(value, ids) {
   return id;
 }
 
-async function parsePage(raw, anchors, heightMax = 10000) {
-  const width = number(raw.width, 1, 10000, true);
-  const height = number(raw.height, 1, heightMax, true);
+async function parsePage(raw, anchors) {
+  const width = number(raw.width, 1, MAX_DIMENSION, true);
+  const height = number(raw.height, 1, MAX_DIMENSION, true);
   const match = typeof raw.data === 'string' && imageType.exec(raw.data);
   if (!match) invalid();
   let bytes;
   try {
-    bytes = Uint8Array.from(atob(match[2]), char => char.charCodeAt(0));
+    const binary = atob(match[2]);
+    bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   } catch {
     invalid();
   }
   const blob = new Blob([bytes], { type: match[1] });
-  const signature = bytes.subarray(0, 12);
-  const png = [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => signature[i] === byte);
-  const jpeg = signature[0] === 255 && signature[1] === 216 && signature[2] === 255;
-  const webp = String.fromCharCode(...signature).match(/^RIFF[\s\S]{4}WEBP$/);
-  if (!(match[1] === 'image/png' ? png : match[1] === 'image/jpeg' ? jpeg : webp)) invalid();
+  if (detectImageType(bytes.subarray(0, 12)) !== match[1]) invalid();
   const image = await decodeImage(blob).catch(invalid);
   if (image.naturalWidth !== width || image.naturalHeight !== height) invalid();
 
@@ -273,6 +286,9 @@ function toDataURL(blob) {
 }
 
 export async function makeBackup(songs, name) {
+  const pageBytes = songs.flatMap(song => song.pages).reduce((size, page) => size + page.blob.size, 0);
+  const sizeError = '백업 파일의 최대 크기는 350MB입니다. 악보를 한 곡씩 저장해 주세요.';
+  if (songs.length > 1000 || pageBytes * 4 / 3 > MAX_FILE) throw new Error(sizeError);
   const entries = [];
   for (const song of songs) {
     const { id, pages, ...metadata } = song;
@@ -281,8 +297,10 @@ export async function makeBackup(songs, name) {
     entries.push({ ...metadata, pages: encoded });
   }
   const filename = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || '악보랑';
-  return new File([JSON.stringify({ format: 'akborang', version: 1, songs: entries })],
+  const file = new File([JSON.stringify({ format: 'akborang', version: 1, songs: entries })],
     filename + '.akborang', { type: 'application/json' });
+  if (file.size > MAX_FILE) throw new Error(sizeError);
+  return file;
 }
 
 export function download(file) {

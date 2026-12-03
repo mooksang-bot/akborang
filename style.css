@@ -123,9 +123,8 @@ h1, h2, p { margin: 0; }
   background: transparent;
   padding: 0.8rem;
 }
-.song-open img { height: 52px; width: 42px; object-fit: cover; object-position: top; border-radius: 0.23rem; border: 1px solid #a7b4a9; background: white; }
-.song-open strong { display: block; font-size: 1.08rem; overflow-wrap: anywhere; }
-.song-open small { display: block; color: var(--muted); margin-top: 0.15rem; font-size: 0.82rem; }
+.song-open strong { font-size: 1.08rem; }
+.song-open small { font-size: 0.82rem; }
 .empty {
   display: grid;
   place-items: center;
@@ -225,6 +224,7 @@ input, select {
   overscroll-behavior: contain;
   padding: 0.55rem;
 }
+.score-scroll[data-mode="view"][data-zoomed="false"] { touch-action: pan-y; }
 .sheet {
   position: relative;
   width: var(--sheet-width, min(100%, 900px));
@@ -237,7 +237,7 @@ input, select {
 }
 .sheet img { display: block; width: 100%; height: auto; pointer-events: none; }
 .sheet svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
-.sheet[data-mode="measure"] svg, .sheet[data-mode="ink"] svg { cursor: crosshair; }
+.sheet[data-mode="measure"] svg, .sheet[data-mode="ink"] svg { cursor: crosshair; touch-action: none; }
 .page-bar {
   display: flex;
   justify-content: space-between;
@@ -252,6 +252,7 @@ body.performance .mode-bar, body.performance .tools, body.performance .song-acti
 body.performance .song-heading-text p { display: none; }
 body.performance .song-heading { padding-block: 0.12rem; min-height: 44px; }
 body.performance .score-scroll { padding-block: 0.25rem; }
+body.performance .form-strip { flex-wrap: wrap; align-content: center; max-height: 27dvh; overflow: auto; }
 dialog {
   width: min(31rem, calc(100% - 1.45rem));
   max-height: 90dvh;
