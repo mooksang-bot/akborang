@@ -1,2 +1,109 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>악보랑</title></head>
-<body style="font-family:system-ui;background:#1e2430;color:#f3efe6;display:grid;place-items:center;height:100vh;margin:0"><p>악보랑 — 만드는 중이에요</p></body></html>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f4ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#182421" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/apple-touch.png">
+  <link rel="stylesheet" href="./style.css">
+  <title>악보랑</title>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <button class="brand" id="home" type="button" aria-label="악보랑 보관함">
+        <img src="./icons/icon.svg" width="34" height="34" alt=""> 악보랑
+      </button>
+      <button id="settings" type="button" class="quiet">설정</button>
+    </div>
+  </header>
+  <main id="library" class="library">
+    <section class="library-heading">
+      <div>
+        <h1>내 악보</h1>
+        <p id="library-summary"></p>
+      </div>
+      <div class="actions">
+        <button id="import" type="button">파일 불러오기</button>
+        <button id="add" class="primary" type="button">＋ 악보 추가</button>
+      </div>
+    </section>
+    <ul id="songs" class="song-list"></ul>
+    <section id="empty" class="empty" hidden>
+      <div class="empty-icon" aria-hidden="true">♫</div>
+      <h2>보관함이 비어 있어요</h2>
+      <p>사진이나 PDF를 추가해 첫 악보를 준비하세요.</p>
+    </section>
+  </main>
+  <main id="editor" class="editor" hidden>
+    <header class="editor-head">
+      <div class="song-heading">
+        <button id="back" class="quiet icon" type="button" aria-label="보관함으로">←</button>
+        <div class="song-heading-text">
+          <h1 id="song-title"></h1>
+          <p id="song-meta"></p>
+        </div>
+        <div class="actions song-actions">
+          <button id="edit-details" type="button">정보 수정</button>
+          <button id="export" type="button">파일로 저장</button>
+          <button id="toggle-view" type="button" class="primary">전체 화면</button>
+        </div>
+      </div>
+      <nav id="form-strip" class="form-strip" aria-label="송폼"></nav>
+      <div id="mode-bar" class="mode-bar" aria-label="편집 도구">
+        <div class="mode-tabs" role="group" aria-label="편집 모드">
+          <button data-mode="view" type="button">보기</button>
+          <button data-mode="measure" type="button">마디 표시</button>
+          <button data-mode="section" type="button">구간</button>
+          <button data-mode="form" type="button">송폼</button>
+          <button data-mode="ink" type="button">펜</button>
+        </div>
+        <div class="actions history">
+          <button id="undo" class="icon" type="button" aria-label="실행 취소" title="실행 취소">↶</button>
+          <button id="redo" class="icon" type="button" aria-label="다시 실행" title="다시 실행">↷</button>
+        </div>
+      </div>
+      <section id="tools" class="tools" aria-label="선택한 모드의 도구" hidden></section>
+    </header>
+    <div id="score-scroll" class="score-scroll" tabindex="0" aria-label="악보 미리보기">
+      <div id="sheet" class="sheet">
+        <img id="score-image" draggable="false" alt="">
+        <svg id="overlay" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <g id="ink-layer"></g>
+          <g id="mark-layer"></g>
+          <g id="preview-layer"></g>
+        </svg>
+      </div>
+    </div>
+    <footer class="page-bar">
+      <div class="actions">
+        <button id="prev" class="icon" type="button" aria-label="이전 쪽">‹</button>
+        <span id="page-number"></span>
+        <button id="next" class="icon" type="button" aria-label="다음 쪽">›</button>
+      </div>
+      <div class="actions">
+        <button id="half" class="quiet" type="button" aria-pressed="false">반쪽</button>
+        <button id="zoom-out" class="icon" type="button" aria-label="축소">−</button>
+        <button id="zoom-reset" class="quiet" type="button" aria-label="확대 초기화">100%</button>
+        <button id="zoom-in" class="icon" type="button" aria-label="확대">＋</button>
+      </div>
+    </footer>
+  </main>
+  <dialog id="modal">
+    <div class="dialog-head">
+      <h2 id="modal-title"></h2>
+      <button id="close-modal" class="quiet icon" type="button" aria-label="닫기">×</button>
+    </div>
+    <div id="modal-body"></div>
+  </dialog>
+  <input id="backup-picker" type="file" accept=".akborang,application/json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
