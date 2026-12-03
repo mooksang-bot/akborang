@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.pyc
+node_modules/
+.env
+*.local
+# 큰 파일·개인 자료는 구글 드라이브에
+악보원본/
+결과물/
+*.zip
+*.pdf
