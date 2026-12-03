@@ -70,7 +70,7 @@ export function formLabel(item, ranges) {
   const range = ranges.find(entry => entry.section.id === item.sectionId);
   if (!range) return '';
   const { label } = range.section;
-  const short = { Intro: 'Int', Outro: 'Out' };
+  const short = label === 'Intro' ? 'Int' : label === 'Outro' ? 'Out' : label;
   const count = item.count ?? label === 'Intro';
-  return (short[label] || label) + (count ? `(${range.end - range.start + 1})` : '');
+  return short + (count ? `(${range.end - range.start + 1})` : '');
 }

@@ -99,6 +99,19 @@ h1, h2, p { margin: 0; }
   padding-right: 0.5rem;
   min-width: 0;
 }
+.song-open img {
+  flex: none;
+  width: 48px;
+  height: 58px;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  object-fit: cover;
+  object-position: top;
+  background: #fff;
+}
+.song-open span { min-width: 0; }
+.song-open strong, .song-open small { display: block; overflow-wrap: anywhere; }
+.song-open small { margin-top: 0.2rem; color: var(--muted); font-weight: 500; }
 .song-open {
   min-width: 0;
   flex: 1;
