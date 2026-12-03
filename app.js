@@ -799,19 +799,22 @@ function formDrag(handle, entry, list, id) {
     let target = -1;
     handle.setPointerCapture(pointer);
     entry.classList.add('dragging');
+    const siblings = [...list.children];
     const move = e => {
       const box = list.getBoundingClientRect();
       if (e.clientX < box.left + 30) list.scrollLeft -= 22;
       if (e.clientX > box.right - 30) list.scrollLeft += 22;
-      const siblings = [...list.children];
+      siblings[target]?.classList.remove('drop-target');
       target = siblings.findIndex(item => e.clientX < item.getBoundingClientRect().right);
       if (target < 0) target = siblings.length - 1;
+      if (siblings[target] !== entry) siblings[target]?.classList.add('drop-target');
     };
     const done = e => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', done);
       handle.removeEventListener('pointercancel', done);
       entry.classList.remove('dragging');
+      siblings[target]?.classList.remove('drop-target');
       if (e.type === 'pointerup') reorder(id, target);
     };
     handle.addEventListener('pointermove', move);

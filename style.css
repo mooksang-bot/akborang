@@ -68,6 +68,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   outline-offset: 2px;
 }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.primary[aria-pressed="true"] { background: var(--selected); color: var(--text); }
 .quiet { background: transparent; border-color: transparent; }
 .icon { padding: 0 0.35rem; font-size: 1.32rem; }
 .danger { color: var(--danger); }
@@ -212,6 +213,7 @@ input, select {
 .form-entry .drag:active { cursor: grabbing; }
 .form-entry b { pointer-events: none; }
 .form-entry.dragging { opacity: 0.55; }
+.form-entry.drop-target { border-color: var(--accent); background: var(--selected); }
 .section-list { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0; margin: 0; list-style: none; }
 .section-entry { border-inline-start: 4px solid var(--swatch); padding: 0; }
 .section-entry button { white-space: nowrap; }
