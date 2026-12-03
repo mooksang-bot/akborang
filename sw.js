@@ -1,4 +1,4 @@
-const CACHE = 'akborang-shell-v1.1.0';
+const CACHE = 'akborang-shell-v1.1.1';
 const OCR_CACHE = 'akborang-ocr-v6.0.1';
 const ROOT = new URL('./', self.location.href);
 const SHELL = [

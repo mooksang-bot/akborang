@@ -319,3 +319,7 @@ dialog::backdrop { background: #12251cc2; }
   .page-bar .icon { font-size: 1.2rem; }
   .page-bar span { min-width: 3rem; font-size: 0.82rem; }
 }
+
+#mark-layer { display: none; }
+#mode-bar { background: var(--surface); border-top: 1px solid var(--line); }
+#mode-bar button { min-width: 48px; min-height: 48px; }

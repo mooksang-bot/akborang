@@ -58,20 +58,6 @@
       </div>
       <div id="metadata-job" hidden></div>
       <nav id="form-strip" class="form-strip" aria-label="송폼"></nav>
-      <div id="mode-bar" class="mode-bar" aria-label="편집 도구">
-        <div class="mode-tabs" role="group" aria-label="편집 모드">
-          <button data-mode="view" type="button">보기</button>
-          <button data-mode="measure" type="button">마디 표시</button>
-          <button data-mode="section" type="button">구간</button>
-          <button data-mode="form" type="button">송폼</button>
-          <button data-mode="ink" type="button">펜</button>
-        </div>
-        <div class="actions history">
-          <button id="undo" class="icon" type="button" aria-label="실행 취소" title="실행 취소">↶</button>
-          <button id="redo" class="icon" type="button" aria-label="다시 실행" title="다시 실행">↷</button>
-        </div>
-      </div>
-      <section id="tools" class="tools" aria-label="선택한 모드의 도구" hidden></section>
     </header>
     <div id="score-scroll" class="score-scroll" tabindex="0" aria-label="악보 미리보기">
       <div id="sheet" class="sheet">
@@ -83,6 +69,18 @@
         </svg>
       </div>
     </div>
+      <section id="tools" class="tools" aria-label="선택한 모드의 도구" hidden></section>
+      <div id="mode-bar" class="mode-bar" aria-label="편집 도구">
+        <div class="mode-tabs" role="group" aria-label="편집 모드">
+          <button data-mode="view" type="button">보기</button>
+          <button data-mode="form" type="button">송폼</button>
+          <button data-mode="ink" type="button">펜</button>
+        </div>
+        <div class="actions history">
+          <button id="undo" class="icon" type="button" aria-label="실행 취소" title="실행 취소">↶</button>
+          <button id="redo" class="icon" type="button" aria-label="다시 실행" title="다시 실행">↷</button>
+        </div>
+      </div>
     <footer class="page-bar">
       <div class="actions">
         <button id="prev" class="icon" type="button" aria-label="이전 쪽">‹</button>

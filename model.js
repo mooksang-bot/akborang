@@ -1,4 +1,4 @@
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 export const LABELS = ['Intro', 'A', 'B', 'C', 'Pre-chorus', 'Bridge', 'Interlude', 'Outro', 'Tag', 'Ending'];
 export const COLORS = ['#158672', '#4066b8', '#b06b16', '#a93b69', '#7351a6', '#157f9e'];
 export const INKS = ['#202633', '#bf263e', '#1855bf'];
