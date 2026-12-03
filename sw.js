@@ -1,4 +1,4 @@
-const CACHE = 'akborang-shell-v1.0.0';
+const CACHE = 'akborang-shell-v1.0.1';
 const ROOT = new URL('./', self.location.href);
 const SHELL = [
   './', './index.html', './style.css', './app.js', './model.js', './score.js', './storage.js',

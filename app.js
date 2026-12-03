@@ -212,21 +212,27 @@ function openSong(song) {
   score.position();
 }
 
-function songDialog(existing) {
+function fallbackTitle(file) {
+  const name = file?.name.replace(/\.[^.]+$/, '').trim() ?? '';
+  return name && !/^(?:(?:image|img|dsc|scan|photo|사진|스캔)(?:[_ -]*\d+)*|\d+)$/i.test(name)
+    ? name.slice(0, 100) : '제목 없는 악보';
+}
+
+function songDialog(existing, initialFiles = []) {
   const form = el('form', undefined, 'dialog-form');
-  const title = input({ name: 'title', required: true, maxLength: 100, value: existing?.title ?? '' });
+  const title = input({ name: 'title', maxLength: 100, value: existing?.title ?? '' });
   const key = input({ name: 'key', maxLength: 20, placeholder: '예: G', value: existing?.key ?? '' });
   const bpm = input({ name: 'bpm', type: 'number', inputMode: 'numeric', min: 1, max: 400, value: existing?.bpm ?? '' });
-  const files = input({ type: 'file', multiple: true, required: true, accept: 'image/*,.heic,.heif,.pdf,application/pdf' });
+  const files = input({ type: 'file', multiple: true, accept: 'image/*,.heic,.heif,.pdf,application/pdf' });
   const fileLabel = field('악보 파일', files);
   const filenames = el('ol');
-  let orderedFiles = [];
+  let orderedFiles = [...initialFiles];
   files.addEventListener('change', () => {
     orderedFiles = [...files.files];
     listFiles();
   });
   function listFiles() {
-    filenames.hidden = orderedFiles.length < 2;
+    filenames.hidden = orderedFiles.length < 2 && !initialFiles.length;
     filenames.replaceChildren(...orderedFiles.map((file, i) => {
       const item = el('li');
       const move = direction => {
@@ -238,7 +244,7 @@ function songDialog(existing) {
       return item;
     }));
   }
-  filenames.hidden = true;
+  listFiles();
   const submit = el('button', existing ? '저장' : '추가', 'primary');
   submit.type = 'submit';
   form.append(field('제목', title), field('키 (선택)', key), field('BPM (선택)', bpm));
@@ -248,14 +254,17 @@ function songDialog(existing) {
   form.append(statusLine(), actions);
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!title.value.trim()) {
-      progressText('제목을 입력해 주세요.', true);
+    if (!existing && !orderedFiles.length) {
+      progressText('악보 파일을 선택해 주세요.', true);
       return;
     }
     submit.disabled = true;
     busy(true);
     try {
-      const details = { title: title.value.trim(), key: key.value.trim(), bpm: bpm.value ? Number(bpm.value) : null };
+      const details = {
+        title: title.value.trim() || existing?.title || fallbackTitle(orderedFiles[0]),
+        key: key.value.trim(), bpm: bpm.value ? Number(bpm.value) : null,
+      };
       const song = existing ? { ...existing, ...details, updated: Date.now() } :
         await createSong(details, orderedFiles, progressText);
       await putSongs([song]);
@@ -315,6 +324,15 @@ $('backup-picker').addEventListener('change', async event => {
   const file = picker.files[0];
   picker.value = '';
   if (!file) return;
+  if (/^(?:image\/|application\/pdf$)/i.test(file.type) || /\.(?:pdf|jpe?g|png|webp|heic|heif)$/i.test(file.name)) {
+    const preview = el('div', undefined, 'settings-panel');
+    preview.append(el('p', file.name), row(
+      button('취소', closeModal),
+      button('이 파일로 새 곡 만들기', () => songDialog(undefined, [file]), { className: 'primary' }),
+    ));
+    modal('악보 파일 선택', preview);
+    return;
+  }
   modal('악보랑 파일 불러오기', statusLine());
   busy(true);
   try {
